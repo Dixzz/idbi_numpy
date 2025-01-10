@@ -1,3 +1,5 @@
+from pprint import pprint
+
 from django.db.models import Count, Sum
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -5,7 +7,6 @@ from rest_framework import serializers
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
-from pprint import pprint
 
 from .models import AlertMasterModel, StrRequestDtlsModel
 
@@ -30,11 +31,13 @@ class MySerializer(serializers.Serializer):
     #         raise serializers.ValidationError("Blog post is not about Django")
     #     return value
 
+
 # Function to fetch data in chunks
-def fetch_data_in_chunks(cursor, chunk_size, np):
+def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
     offset = 0
     while True:
-        cursor.execute(f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE FROM CASH_TRANSACTION_HIST OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY")
+        sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE FROM {table} WHERE TRAN_CUST_ID = '{cust_id}' OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+        cursor.execute(sql)
         item = cursor.fetchall()
         if not item:
             break
@@ -43,69 +46,102 @@ def fetch_data_in_chunks(cursor, chunk_size, np):
 
 
 DATABASE_AML = 'aml'
+
+
 @api_view(['POST', 'GET'])
 @csrf_exempt
 def index(request):
     if request.method == 'GET':
+        cust_id = ' 72476570'
+
         from django.db import connections
         import numpy as np
-        chunk_size = 1000
         import datetime
-        # get two dates now and 3 months ago
-        datetime.datetime(year=2024, month=1)
-        now = datetime.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        start_date = now - datetime.timedelta(days=90)
-        end_date = now
+
+        chunk_size = 1000
+        # 0 - credit, 1 - debit
+        monthly_totals = np.zeros((12, 2), dtype=float)
+        monthly_counts = np.zeros((12, 2), dtype=int)
 
         with connections[DATABASE_AML].cursor() as cursor:
 
             # Initialize min and max values
             min_credit = np.inf
-            max_credit = -np.inf
             min_debit = np.inf
+            max_credit = -np.inf
             max_debit = -np.inf
-            chunk_avg = 0
+
+            no_of_acc = 0
+            cursor.execute(f"SELECT COUNT(*) FROM ACCOUNT_MASTER WHERE CUST_ID = '{cust_id}'")
+            item = cursor.fetchone()
+            if item:
+                no_of_acc = item[0]
 
             # Process each chunk
-            for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cursor=cursor, np=np):
-
-                # now get average count of transactions using column 2 in chunk
-                filtered_chunk = chunk[(chunk[:, 2] >= start_date) & (chunk[:, 2] <= end_date)]
-                chunk_sum = np.sum(filtered_chunk[:, 1].astype(float))
-                chunk_count = filtered_chunk.shape[0]
+            for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cust_id=cust_id, cursor=cursor, np=np,
+                                              table='CASH_TRANSACTION_HIST'):
 
                 # Separate credit and debit transactions
-                credit_transactions = chunk[chunk[:, 0] == 'C', 1].astype(float)
-                debit_transactions = chunk[chunk[:, 0] == 'D', 1].astype(float)
+                credit_transactions = chunk[chunk[:, 0] == 'C']
+                debit_transactions = chunk[chunk[:, 0] == 'D']
+
+                # if chunk_count > 0:
+                #     chunk_avg = chunk_avg + (chunk_sum / chunk_count)
 
                 # Update min and max for credit
                 if credit_transactions.size > 0:
-                    min_credit = min(min_credit, credit_transactions.min())
-                    max_credit = max(max_credit, credit_transactions.max())
+                    min_credit = min(min_credit, credit_transactions[:, 1].min())
+                    max_credit = max(max_credit, credit_transactions[:, 1].max())
+
+                    # get sum and count of transactions of each month and ignore the column values use simply shape[0] and sum()
+                    for i in range(1, 13):
+                        dated_chunk = credit_transactions[
+                            np.where(credit_transactions[:, 2].astype('datetime64[M]').astype(int) % 12 + 1 == i)]
+                        monthly_counts[i - 1, 0] += dated_chunk.shape[0]
+                        monthly_totals[i - 1, 0] += np.sum(dated_chunk[:, 1].astype(float))
 
                 # Update min and max for debit
                 if debit_transactions.size > 0:
-                    min_debit = min(min_debit, debit_transactions.min())
-                    max_debit = max(max_debit, debit_transactions.max())
+                    min_debit = min(min_debit, debit_transactions[:, 1].min())
+                    max_debit = max(max_debit, debit_transactions[:, 1].max())
+
+                    # get sum and count of transactions of each month and ignore the column values use simply shape[0] and sum()
+                    for i in range(1, 13):
+                        dated_chunk = debit_transactions[
+                            np.where(debit_transactions[:, 2].astype('datetime64[M]').astype(int) % 12 + 1 == i)]
+                        monthly_counts[i - 1, 1] += dated_chunk.shape[0]
+                        monthly_totals[i - 1, 1] += np.sum(dated_chunk[:, 1].astype(float))
+
+            # monthly avg rounded to 2 decimal places
+            # monthly_averages = np.round(monthly_totals / monthly_counts, 2)
+            monthly_averages = np.divide(monthly_totals, monthly_counts, out=np.zeros_like(monthly_totals),
+                                         where=monthly_counts != 0)
+            monthly_averages = np.round(monthly_averages, 2)
 
             # Prepare the response data
             response_data = {
-                'credit': {'min': min_credit, 'max': max_credit},
-                'debit': {'min': min_debit, 'max': max_debit}
+                'cust_id': cust_id,
+                'total_accounts': no_of_acc,
+                'credit': {'min': min_credit if min_credit != np.inf else None,
+                           'max': max_credit if max_credit != -np.inf else None,
+                           'total_txn_count': monthly_counts[:, 0].sum(),
+                           'stats': {i: {
+                               'average': monthly_averages[:, 0][i - 1],
+                               'total_amount': monthly_totals[:, 0][i - 1],
+                               'txn_count': monthly_counts[:, 0][i - 1],
+                           } for i in range(1, 13)}},
+                'debit': {'min': min_debit if min_debit != np.inf else None,
+                          'max': max_debit if max_debit != -np.inf else None,
+                          'total_txn_count': monthly_counts[:, 1].sum(),
+                          'stats': {i: {
+                              'average': monthly_averages[:, 1][i - 1],
+                              'total_amount': monthly_totals[:, 1][i - 1],
+                              'txn_count': monthly_counts[:, 1][i - 1],
+                          } for i in range(1, 13)}},
             }
 
             # Return the response
             return Response(response_data, status=status.HTTP_200_OK)
-
-            cursor.execute("SELECT TRAN_AMOUNT FROM CASH_TRANSACTION_HIST")
-            data = cursor.fetchall()
-            # numpy_array = np.array([row[0] for row in data])
-            numpy_array = np.array(data)
-            # now return min, max
-            return Response({
-                'min': numpy_array.min(),
-                'max': numpy_array.max()
-            }, status=status.HTTP_200_OK)
 
     serializer = MySerializer(data=request.data)
     pprint(f'initial_data ${serializer.initial_data}')

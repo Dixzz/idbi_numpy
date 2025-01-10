@@ -75,15 +75,34 @@ TEMPLATES = [
     },
 ]
 
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'console': {
+            'level': 'DEBUG',
+            'class': 'logging.StreamHandler',
+        },
+    },
+    'loggers': {
+        'django.db.backends': {
+            'level': 'DEBUG',
+            'handlers': ['console'],
+        },
+    },
+}
+
+def get_oracle_pool():
+    import cx_Oracle
+    dsn_tns = cx_Oracle.makedsn('45.118.161.48', '1621', service_name='AML')
+    return cx_Oracle.SessionPool(user='amlstg', password='stg321', dsn=dsn_tns, min=1, max=20, increment=1, threaded=True)
+
 WSGI_APPLICATION = 'foo.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
 DATABASE_AML = 'aml'
 DATABASES = {
-    "OPTIONS": {
-        "threaded": True
-    },
     DATABASE_AML: {
         "ENGINE": "django.db.backends.oracle",
         # "NAME": (
@@ -95,6 +114,11 @@ DATABASES = {
         "PASSWORD": "stg321",
         "HOST": "45.118.161.48",
         "PORT": "1621",
+        "OPTIONS": {
+            "threaded": True
+        },
+        'CONN_MAX_AGE': 600,  # Max seconds a connection can persist for reuse
+        'POOL': get_oracle_pool,
     },
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
@@ -142,7 +166,6 @@ AUTH_PASSWORD_VALIDATORS = [
 # https://docs.djangoproject.com/en/4.2/topics/i18n/
 
 LANGUAGE_CODE = 'en-us'
-
 
 # TIME_ZONE = 'UTC'
 USE_L10N = True
