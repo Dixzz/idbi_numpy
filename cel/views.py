@@ -36,7 +36,11 @@ class MySerializer(serializers.Serializer):
 def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
     offset = 0
     while True:
-        sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+        if table == CASH_TRANSACTION_HIST:
+            sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} AND TRAN_CHANNEL = 'CASH-BRANCH' OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+        else:
+            sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+
         cursor.execute(sql)
         item = cursor.fetchall()
         if not item:
@@ -89,7 +93,6 @@ def index(request):
             # Process each chunk
             for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cust_id=cust_id, cursor=cursor, np=np,
                                               table=CASH_TRANSACTION_HIST):
-
                 trans_all_max = chunk[:, 2].max()
                 if c_last_max_tran_date is None:
                     c_last_max_tran_date = trans_all_max
@@ -143,19 +146,6 @@ def index(request):
                         ''' credit: 0 -> month: i - 1 -> total'''
                         monthly_counts[0, i - 1, 1] += dated_chunk.shape[0]
                         monthly_totals[0, i - 1, 1] += np.sum(dated_chunk[:, 1].astype(float))
-
-                        ''' credit: 0 -> month: i - 1 -> upi '''
-                        monthly_counts[1, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS1'].shape[0]
-                        monthly_totals[1, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS1'][:, 1].astype(float))
-                        ''' credit: 0 -> month: i - 1 -> imps '''
-                        monthly_counts[2, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS2'].shape[0]
-                        monthly_totals[2, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS2'][:, 1].astype(float))
-                        ''' credit: 0 -> month: i - 1 -> neft '''
-                        monthly_counts[3, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS3'].shape[0]
-                        monthly_totals[3, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS3'][:, 1].astype(float))
 
             # monthly avg rounded to 2 decimal places
             # monthly_averages = np.round(monthly_totals / monthly_counts, 2)
@@ -249,17 +239,17 @@ def index(request):
                         monthly_totals[0, i - 1, 0] += np.sum(dated_chunk[:, 1].astype(float))
 
                         ''' credit: 0 -> month: i - 1 -> upi '''
-                        monthly_counts[1, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'TS1'].shape[0]
+                        monthly_counts[1, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'UPI-TXN'].shape[0]
                         monthly_totals[1, i - 1, 0] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS1'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'UPI-TXN'][:, 1].astype(float))
                         ''' credit: 0 -> month: i - 1 -> imps '''
-                        monthly_counts[2, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'TS2'].shape[0]
+                        monthly_counts[2, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'IMPS-TXN'].shape[0]
                         monthly_totals[2, i - 1, 0] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS2'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'IMPS-TXN'][:, 1].astype(float))
                         ''' credit: 0 -> month: i - 1 -> neft '''
-                        monthly_counts[3, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'TS3'].shape[0]
+                        monthly_counts[3, i - 1, 0] += dated_chunk[dated_chunk[:, 3] == 'NEFT-RTGS'].shape[0]
                         monthly_totals[3, i - 1, 0] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS3'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'NEFT-RTGS'][:, 1].astype(float))
 
                 # Update min and max for debit
                 if debit_transactions.size > 0:
@@ -278,17 +268,17 @@ def index(request):
                         monthly_totals[0, i - 1, 1] += np.sum(dated_chunk[:, 1].astype(float))
 
                         ''' credit: 0 -> month: i - 1 -> upi '''
-                        monthly_counts[1, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS1'].shape[0]
+                        monthly_counts[1, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'UPI-TXN'].shape[0]
                         monthly_totals[1, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS1'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'UPI-TXN'][:, 1].astype(float))
                         ''' credit: 0 -> month: i - 1 -> imps '''
-                        monthly_counts[2, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS2'].shape[0]
+                        monthly_counts[2, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'IMPS-TXN'].shape[0]
                         monthly_totals[2, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS2'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'IMPS-TXN'][:, 1].astype(float))
                         ''' credit: 0 -> month: i - 1 -> neft '''
-                        monthly_counts[3, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'TS3'].shape[0]
+                        monthly_counts[3, i - 1, 1] += dated_chunk[dated_chunk[:, 3] == 'NEFT-RTGS'].shape[0]
                         monthly_totals[3, i - 1, 1] += np.sum(
-                            dated_chunk[dated_chunk[:, 3] == 'TS3'][:, 1].astype(float))
+                            dated_chunk[dated_chunk[:, 3] == 'NEFT-RTGS'][:, 1].astype(float))
 
             # monthly avg rounded to 2 decimal places
             # monthly_averages = np.round(monthly_totals / monthly_counts, 2)
@@ -395,7 +385,7 @@ def index(request):
                                              } for i in range(1, 13)}}
         response_data[
             'nc_last_max_tran_date'] = nc_last_max_tran_date.date() if nc_last_max_tran_date is not None else None
-        return Response(response_data, status=status.HTTP_200_OK)
+git st        return Response(response_data, status=status.HTTP_200_OK)
 
     serializer = MySerializer(data=request.data)
     pprint(f'initial_data ${serializer.initial_data}')
