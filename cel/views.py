@@ -36,7 +36,7 @@ class MySerializer(serializers.Serializer):
 def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
     offset = 0
     while True:
-        sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = '{cust_id}' OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+        sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
         cursor.execute(sql)
         item = cursor.fetchall()
         if not item:
@@ -45,22 +45,25 @@ def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
         offset += chunk_size
 
 
-DATABASE_AML = 'aml'
-
-
+TABLE_ACC_MASTER = r'ACCOUNT_MASTER_TBL' #ACCOUNT_MASTER
+CASH_TRANSACTION_HIST = r'TRANSACTION_HIST_TBL' #CASH_TRANSACTION_HIST
+NONCASH_TRANSACTION_HIST = r'TRANSACTION_HIST_TBL' #NONCASH_TRANSACTION_HIST
 @api_view(['GET'])
 @csrf_exempt
 def index(request):
     if request.method == 'GET':
-        cust_id = ' 72476570'
+        cust_id = '694986059'
+        # cust_id = ' 72476570'
+
 
         from django.db import connections
         import numpy as np
         import datetime
+        from django.conf import settings
 
         chunk_size = 1000
         response_data = {}
-        with connections[DATABASE_AML].cursor() as cursor:
+        with connections[settings.DATABASE_AML_W].cursor() as cursor:
             # 0 - credit, 1 - debit
             ''' in a given time period `amount` of transactions occurred '''
             monthly_totals = np.zeros((4, 12, 2), dtype=float)
@@ -78,14 +81,14 @@ def index(request):
             nc_last_max_tran_date = None
 
             no_of_acc = 0
-            cursor.execute(f"SELECT COUNT(*) FROM ACCOUNT_MASTER WHERE CUST_ID = '{cust_id}'")
+            cursor.execute(f"SELECT COUNT(*) FROM {TABLE_ACC_MASTER} WHERE CUST_ID = '{cust_id}'")
             item = cursor.fetchone()
             if item:
                 no_of_acc = item[0]
 
             # Process each chunk
             for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cust_id=cust_id, cursor=cursor, np=np,
-                                              table='CASH_TRANSACTION_HIST'):
+                                              table=CASH_TRANSACTION_HIST):
 
                 trans_all_max = chunk[:, 2].max()
                 if c_last_max_tran_date is None:
@@ -173,7 +176,7 @@ def index(request):
                                              'total_txn_count': monthly_counts[0, :, 0].sum(),
                                              'stats': {i: {
                                                  'average': monthly_averages[0][i - 1][0],
-                                                 'total_amount': monthly_totals[0][i - 1][0],
+                                                 'total_amount': round(monthly_totals[0][i - 1][0], 2),
                                                  'txn_count': monthly_counts[0][i - 1][0],
                                                  # 'upi': {
                                                  #     'average': monthly_averages[1][i - 1][0],
@@ -198,11 +201,11 @@ def index(request):
                                             'total_txn_count': monthly_counts[0, :, 1].sum(),
                                             'stats': {i: {
                                                 'average': monthly_averages[0][i - 1][1],
-                                                'total_amount': monthly_totals[0][i - 1][1],
+                                                'total_amount': round(monthly_totals[0][i - 1][1], 2),
                                                 'txn_count': monthly_counts[0][i - 1][1]
                                             } for i in range(1, 13)}}
 
-        with connections[DATABASE_AML].cursor() as cursor:
+        with connections[settings.DATABASE_AML_W].cursor() as cursor:
 
             # 0 - credit, 1 - debit
             ''' in a given time period `amount` of transactions occurred '''
@@ -218,7 +221,7 @@ def index(request):
 
             # Process each chunk
             for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cust_id=cust_id, cursor=cursor, np=np,
-                                              table='NONCASH_TRANSACTION_HIST'):
+                                              table=NONCASH_TRANSACTION_HIST):
 
                 trans_all_max = chunk[:, 2].max()
                 if nc_last_max_tran_date is None:
@@ -314,11 +317,11 @@ def index(request):
                                                                          monthly_counts[3][i - 1][0]
                                                                  )
                                                                  ), 2) if monthly_counts[0][i - 1][0] > 0 else 0,
-                                                      'total_amount': monthly_totals[0][i - 1][0] - (
+                                                      'total_amount': round(monthly_totals[0][i - 1][0] - (
                                                               monthly_totals[1][i - 1][0] +
                                                               monthly_totals[2][i - 1][0] +
                                                               monthly_totals[3][i - 1][0]
-                                                      ),
+                                                      ), 2),
                                                       'txn_count': monthly_counts[0][i - 1][0] - (
                                                               monthly_counts[1][i - 1][0] +
                                                               monthly_counts[2][i - 1][0] +

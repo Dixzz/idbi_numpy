@@ -16,7 +16,7 @@ from pathlib import Path
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-LOCATION = f"{BASE_DIR}\instantclient-basic-windows.x64-19.23.0.0.0dbru\instantclient_19_23"
+LOCATION = f"{BASE_DIR}\instantclient-basic-windows.x64-19.25.0.0.0dbru\instantclient_19_25"
 print(f"Oracle client LOCATION: {LOCATION}")
 os.environ["PATH"] = LOCATION + ";" + os.environ["PATH"]
 
@@ -94,6 +94,11 @@ LOGGING = {
 
 def get_oracle_pool():
     import cx_Oracle
+    dsn_tns = cx_Oracle.makedsn('103.108.12.210', '1621', service_name='AML')
+    return cx_Oracle.SessionPool(user='amlw', password='amlw321', dsn=dsn_tns, min=1, max=20, increment=1, threaded=True)
+
+def get_oracle_pool_amlw():
+    import cx_Oracle
     dsn_tns = cx_Oracle.makedsn('45.118.161.48', '1621', service_name='AML')
     return cx_Oracle.SessionPool(user='amlstg', password='stg321', dsn=dsn_tns, min=1, max=20, increment=1, threaded=True)
 
@@ -102,7 +107,26 @@ WSGI_APPLICATION = 'foo.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/4.2/ref/settings/#databases
 DATABASE_AML = 'aml'
+DATABASE_AML_W = 'amlw'
+
 DATABASES = {
+    DATABASE_AML_W: {
+        "ENGINE": "django.db.backends.oracle",
+        # "NAME": (
+        #     "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=45.118.161.48)(PORT=1621))"
+        #     "(CONNECT_DATA=(SERVICE_NAME=AML)))"
+        # ),
+        "NAME": 'AML',
+        "USER": "amlw",
+        "PASSWORD": "amlw321",
+        "HOST": "103.108.12.210",
+        "PORT": "1621",
+        "OPTIONS": {
+            "threaded": True
+        },
+        'CONN_MAX_AGE': 600,  # Max seconds a connection can persist for reuse
+        'POOL': get_oracle_pool_amlw,
+    },
     DATABASE_AML: {
         "ENGINE": "django.db.backends.oracle",
         # "NAME": (
@@ -139,8 +163,8 @@ DATABASE_ROUTERS = [
 # CELERY_RESULT_BACKEND = 'django-db'
 
 
-# CELERY_BROKER_URL = "redis://localhost:6379"
-# CELERY_RESULT_BACKEND = "redis://localhost:6379"
+CELERY_BROKER_URL = "redis://localhost:6379"
+CELERY_RESULT_BACKEND = "redis://localhost:6379"
 
 CELERY_TIMEZONE = 'Asia/Kolkata'
 
