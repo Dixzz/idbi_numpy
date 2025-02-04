@@ -200,7 +200,9 @@ TIME_ZONE = 'Asia/Kolkata'
 # https://docs.djangoproject.com/en/4.2/howto/static-files/
 
 STATIC_URL = 'static/'
+RESULTS_URL = 'results/'
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
+RESULTS_ROOT = os.path.join(BASE_DIR, "results")
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.2/ref/settings/#default-auto-field

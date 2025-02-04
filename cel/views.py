@@ -1,3 +1,4 @@
+import json
 from pprint import pprint
 
 from django.db.models import Count, Sum
@@ -10,8 +11,9 @@ from rest_framework.response import Response
 
 from .models import AlertMasterModel, StrRequestDtlsModel
 
-
 # celery -A foo worker -l info -E --pool=solo
+# celery -A foo worker -l info -E --pool=gevent
+# celery -A foo.tasks worker --loglevel=info
 
 class MySerializer(serializers.Serializer):
     user_id = serializers.CharField(max_length=50)
@@ -32,14 +34,15 @@ class MySerializer(serializers.Serializer):
     #     return value
 
 
+
 # Function to fetch data in chunks
-def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
+def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np, is_cash = True):
     offset = 0
     while True:
-        if table == CASH_TRANSACTION_HIST:
+        if is_cash:
             sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} AND TRAN_CHANNEL = 'CASH-BRANCH' OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
         else:
-            sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
+            sql = f"SELECT CRE_DEB_FLG, TRAN_AMOUNT, TRAN_DATE, TRAN_CHANNEL FROM {table} WHERE TRAN_CUST_ID = {cust_id} AND TRAN_CHANNEL != 'CASH-BRANCH'  OFFSET {offset} ROWS FETCH NEXT {chunk_size} ROWS ONLY"
 
         cursor.execute(sql)
         item = cursor.fetchall()
@@ -52,6 +55,14 @@ def fetch_data_in_chunks(cursor, chunk_size, cust_id, table, np):
 TABLE_ACC_MASTER = r'ACCOUNT_MASTER_TBL' #ACCOUNT_MASTER
 CASH_TRANSACTION_HIST = r'TRANSACTION_HIST_TBL' #CASH_TRANSACTION_HIST
 NONCASH_TRANSACTION_HIST = r'TRANSACTION_HIST_TBL' #NONCASH_TRANSACTION_HIST
+
+class NumpyEncoder(json.JSONEncoder):
+    def default(self, obj):
+        import numpy as np
+        if isinstance(obj, np.generic):  # Handles NumPy scalars (like int32, float32)
+            return obj.item()  # Converts to native Python type (e.g., int, float)
+        return super().default(obj)
+
 @api_view(['GET'])
 @csrf_exempt
 def index(request):
@@ -166,7 +177,7 @@ def index(request):
                                              'total_txn_count': monthly_counts[0, :, 0].sum(),
                                              'stats': {i: {
                                                  'average': monthly_averages[0][i - 1][0],
-                                                 'total_amount': round(monthly_totals[0][i - 1][0], 2),
+                                                 'total_amount': monthly_totals[0][i - 1][0],
                                                  'txn_count': monthly_counts[0][i - 1][0],
                                                  # 'upi': {
                                                  #     'average': monthly_averages[1][i - 1][0],
@@ -191,7 +202,7 @@ def index(request):
                                             'total_txn_count': monthly_counts[0, :, 1].sum(),
                                             'stats': {i: {
                                                 'average': monthly_averages[0][i - 1][1],
-                                                'total_amount': round(monthly_totals[0][i - 1][1], 2),
+                                                'total_amount': monthly_totals[0][i - 1][1],
                                                 'txn_count': monthly_counts[0][i - 1][1]
                                             } for i in range(1, 13)}}
 
@@ -211,7 +222,7 @@ def index(request):
 
             # Process each chunk
             for chunk in fetch_data_in_chunks(chunk_size=chunk_size, cust_id=cust_id, cursor=cursor, np=np,
-                                              table=NONCASH_TRANSACTION_HIST):
+                                              table=NONCASH_TRANSACTION_HIST, is_cash=False):
 
                 trans_all_max = chunk[:, 2].max()
                 if nc_last_max_tran_date is None:
@@ -385,7 +396,8 @@ def index(request):
                                              } for i in range(1, 13)}}
         response_data[
             'nc_last_max_tran_date'] = nc_last_max_tran_date.date() if nc_last_max_tran_date is not None else None
-git st        return Response(response_data, status=status.HTTP_200_OK)
+
+        return Response(response_data, status=status.HTTP_200_OK)
 
     serializer = MySerializer(data=request.data)
     pprint(f'initial_data ${serializer.initial_data}')
